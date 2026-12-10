@@ -1,0 +1,19 @@
+name: Bug Report
+description: Report a boot.img, sparse, liblp, or AVB0 issue
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: input
+    id: env
+    attributes:
+      label: Host OS, Python & Device Header Version
+      placeholder: "Windows 11, Python 3.12, boot.img v3"
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Command & Error Output
+      render: text
+    validations:
+      required: true
