@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bootforge"
-version = "0.1.0"
+version = "0.2.0"
 description = "Pure-Python Android boot.img/vendor_boot repacker, sparse (simg2img/img2simg) codec, super.img liblp builder, and AVB0 vbmeta verifier"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -28,6 +28,7 @@ dependencies = []
 
 [project.scripts]
 bootforge = "bootforge.__main__:main"
+bootforge-gui = "bootforge.gui:launch_gui"
 
 [tool.setuptools.packages.find]
 include = ["bootforge*"]
