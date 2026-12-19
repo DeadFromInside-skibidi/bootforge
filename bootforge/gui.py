@@ -60,8 +60,13 @@ def launch_gui() -> None:
     nb.pack(fill="both", expand=True, padx=10, pady=(10, 4))
 
     def make_log(parent, height=12):
-        box = tk.Text(parent, height=height, wrap="word", state="disabled", font=("Consolas", 9))
-        return box
+        frame = ttk.Frame(parent)
+        box = tk.Text(frame, height=height, wrap="word", state="disabled", font=("Consolas", 9))
+        vsb = ttk.Scrollbar(frame, orient="vertical", command=box.yview)
+        box.configure(yscrollcommand=vsb.set)
+        box.pack(side="left", fill="both", expand=True)
+        vsb.pack(side="right", fill="y")
+        return frame, box
 
     def log_to(box, msg):
         box.configure(state="normal")
@@ -81,8 +86,8 @@ def launch_gui() -> None:
     ttk.Label(brow, text="Boot image:").pack(side="left", padx=(0, 6))
     ttk.Entry(brow, textvariable=boot_var).pack(side="left", fill="x", expand=True, padx=(0, 6))
 
-    boot_log = make_log(tab_boot, height=9)
-    boot_log.pack(fill="both", expand=True, pady=(0, 8))
+    boot_log_frame, boot_log = make_log(tab_boot, height=9)
+    boot_log_frame.pack(fill="both", expand=True, pady=(0, 8))
 
     unpack_box = ttk.LabelFrame(tab_boot, text="Unpack", padding=10)
     unpack_box.pack(fill="x", pady=(0, 8))
@@ -91,13 +96,14 @@ def launch_gui() -> None:
     ttk.Entry(unpack_box, textvariable=out_dir_var).pack(side="left", fill="x", expand=True, padx=(0, 6))
 
     def _show_boot(path=None):
-        target = (path or boot_var.get()).strip()
+        if path == "":
+            return
+        target = (boot_var.get() if path is None else path).strip()
         if not target:
             return
         boot_var.set(target)
         try:
-            with open(target, "rb") as fh:
-                info = inspect_target(target)
+            info = inspect_target(target)
             boot_log.configure(state="normal")
             boot_log.delete("1.0", "end")
             boot_log.configure(state="disabled")
@@ -117,13 +123,13 @@ def launch_gui() -> None:
                 log_to(boot_log, f"Trailing bytes after last section: {info['trailing_bytes']:,}")
             status_var.set(f"Inspected {os.path.basename(target)}")
         except Exception as exc:
-            messagebox.showerror("Boot Image Error", str(exc))
+            messagebox.showerror("Boot Image Error", str(exc), parent=root)
             status_var.set("Boot inspection failed")
 
     def _unpack():
         target = boot_var.get().strip()
         if not target:
-            messagebox.showwarning("Missing Image", "Select a boot.img or vendor_boot.img first.")
+            messagebox.showwarning("Missing Image", "Select a boot.img or vendor_boot.img first.", parent=root)
             return
         try:
             with open(target, "rb") as fh:
@@ -154,18 +160,19 @@ def launch_gui() -> None:
             status_var.set("Unpacked boot image")
         except Exception as exc:
             log_to(boot_log, f"[ERROR] {exc}\n{traceback.format_exc(limit=2)}")
-            messagebox.showerror("Unpack Failed", str(exc))
+            status_var.set("Unpack failed")
+            messagebox.showerror("Unpack Failed", str(exc), parent=root)
 
     def _repack():
         src = out_dir_var.get().strip()
         if not src or not os.path.isdir(src):
-            messagebox.showwarning("Missing Folder", "Unpack a boot image first (or pick an unpacked folder).")
+            messagebox.showwarning("Missing Folder", "Unpack a boot image first (or pick an unpacked folder).", parent=root)
             return
         try:
             meta = {}
             meta_path = os.path.join(src, "boot.json")
             if os.path.isfile(meta_path):
-                with open(meta_path, "r", encoding="utf-8") as fh:
+                with open(meta_path, "r", encoding="utf-8-sig") as fh:
                     meta = json.load(fh)
 
             def rd(name):
@@ -178,7 +185,7 @@ def launch_gui() -> None:
             cmd = ""
             cmd_path = os.path.join(src, "cmdline.txt")
             if os.path.isfile(cmd_path):
-                with open(cmd_path, "r", encoding="utf-8") as fh:
+                with open(cmd_path, "r", encoding="utf-8-sig") as fh:
                     cmd = fh.read().strip()
             vendor = meta.get("kind") == "vendor_boot"
             img = BootImage(
@@ -198,7 +205,7 @@ def launch_gui() -> None:
                 dtb_addr=int(meta.get("dtb_addr") or 0x01F00000),
                 kind="vendor_boot" if vendor else "boot",
             )
-            out = filedialog.asksaveasfilename(title="Save repacked image", initialfile="boot.img")
+            out = filedialog.asksaveasfilename(parent=root, title="Save repacked image", initialfile="boot.img")
             if not out:
                 return
             raw = pack_boot_img(img)
@@ -207,7 +214,8 @@ def launch_gui() -> None:
             log_to(boot_log, f"Packed {img.kind} v{img.header_version} -> {out} ({len(raw):,} B)")
             _show_boot(out)
         except Exception as exc:
-            messagebox.showerror("Repack Failed", str(exc))
+            status_var.set("Repack failed")
+            messagebox.showerror("Repack Failed", str(exc), parent=root)
 
     bbtns = ttk.Frame(tab_boot)
     bbtns.pack(fill="x")
@@ -216,6 +224,7 @@ def launch_gui() -> None:
         text="Open Image...",
         command=lambda: _show_boot(
             filedialog.askopenfilename(
+                parent=root,
                 title="Select boot.img / vendor_boot.img",
                 filetypes=[("Android boot images", "*.img"), ("All files", "*.*")],
             )
@@ -240,14 +249,14 @@ def launch_gui() -> None:
     ttk.Label(sp_top, text="Block:").pack(side="left", padx=(0, 6))
     ttk.Entry(sp_top, textvariable=block_var, width=8).pack(side="left")
 
-    sp_log = make_log(tab_sp)
-    sp_log.pack(fill="both", expand=True, pady=(0, 8))
+    sp_log_frame, sp_log = make_log(tab_sp)
+    sp_log_frame.pack(fill="both", expand=True, pady=(0, 8))
 
     def _sparse_to_raw():
         target = sp_var.get().strip()
         if not target:
             return
-        out = filedialog.asksaveasfilename(title="Save raw image", initialfile="raw.img")
+        out = filedialog.asksaveasfilename(parent=root, title="Save raw image", initialfile="raw.img")
         if not out:
             return
         try:
@@ -256,13 +265,14 @@ def launch_gui() -> None:
             log_to(sp_log, f"Decoded {target} -> {out} ({info['bytes']:,} B, {info['chunks']} chunks)")
             status_var.set("Sparse decoded")
         except Exception as exc:
-            messagebox.showerror("Sparse Error", str(exc))
+            status_var.set("Sparse decode failed")
+            messagebox.showerror("Sparse Error", str(exc), parent=root)
 
     def _raw_to_sparse():
         target = sp_var.get().strip()
         if not target:
             return
-        out = filedialog.asksaveasfilename(title="Save sparse image", initialfile="sparse.img")
+        out = filedialog.asksaveasfilename(parent=root, title="Save sparse image", initialfile="sparse.img")
         if not out:
             return
         try:
@@ -273,7 +283,8 @@ def launch_gui() -> None:
             log_to(sp_log, f"Encoded {target} -> {out} ({size:,} B, {info['chunks']} chunks)")
             status_var.set("Sparse encoded")
         except Exception as exc:
-            messagebox.showerror("Sparse Error", str(exc))
+            status_var.set("Sparse encode failed")
+            messagebox.showerror("Sparse Error", str(exc), parent=root)
 
     sbtns = ttk.Frame(tab_sp)
     sbtns.pack(fill="x")
@@ -282,6 +293,7 @@ def launch_gui() -> None:
         text="Open Image...",
         command=lambda: sp_var.set(
             filedialog.askopenfilename(
+                parent=root,
                 title="Select raw or sparse image",
                 filetypes=[("Android images", "*.img *.raw"), ("All files", "*.*")],
             )
@@ -303,8 +315,8 @@ def launch_gui() -> None:
     ttk.Label(sup_top, text="super.img:").pack(side="left", padx=(0, 6))
     ttk.Entry(sup_top, textvariable=sup_var).pack(side="left", fill="x", expand=True, padx=(0, 6))
 
-    sup_log = make_log(tab_sup, height=8)
-    sup_log.pack(fill="x", pady=(0, 8))
+    sup_log_frame, sup_log = make_log(tab_sup, height=8)
+    sup_log_frame.pack(fill="x", pady=(0, 8))
 
     lp_box = ttk.LabelFrame(tab_sup, text="Build super.img from partition files", padding=10)
     lp_box.pack(fill="both", expand=True)
@@ -321,7 +333,7 @@ def launch_gui() -> None:
         lp_box,
         text="Browse...",
         command=lambda: file_var.set(
-            filedialog.askopenfilename(title="Select partition payload") or file_var.get()
+            filedialog.askopenfilename(parent=root, title="Select partition payload") or file_var.get()
         ),
     ).grid(row=0, column=4, sticky="w", padx=(6, 0))
     ttk.Label(lp_box, text="Group:").grid(row=1, column=0, sticky="w", padx=(0, 6), pady=3)
@@ -335,21 +347,38 @@ def launch_gui() -> None:
         name = part_var.get().strip()
         path = file_var.get().strip()
         if not name or not path or not os.path.isfile(path):
-            messagebox.showwarning("Missing Input", "Enter a partition name and pick an existing file.")
+            messagebox.showwarning("Missing Input", "Enter a partition name and pick an existing file.", parent=root)
             return
         parts.append((name, path))
         part_list.insert("end", f"{name}  <-  {path} ({os.path.getsize(path):,} B)")
         status_var.set(f"Added {name}")
 
+    def _remove_part():
+        sel = part_list.curselection()
+        if not sel:
+            return
+        idx = sel[0]
+        part_list.delete(idx)
+        removed = parts.pop(idx)
+        status_var.set(f"Removed {removed[0]}")
+
+    def _clear_parts():
+        parts.clear()
+        part_list.delete(0, "end")
+        status_var.set("Cleared partition list")
+
     def _build_super():
         if not parts:
-            messagebox.showwarning("No Partitions", "Add at least one partition payload.")
+            messagebox.showwarning("No Partitions", "Add at least one partition payload.", parent=root)
             return
-        out = filedialog.asksaveasfilename(title="Save super.img", initialfile="super.img")
+        out = filedialog.asksaveasfilename(parent=root, title="Save super.img", initialfile="super.img")
         if not out:
             return
         try:
-            payloads = [(name, open(path, "rb").read()) for name, path in parts]
+            payloads = []
+            for name, path in parts:
+                with open(path, "rb") as fh:
+                    payloads.append((name, fh.read()))
             raw = build_super_image(payloads, group=group_var.get().strip() or "default")
             with open(out, "wb") as fh:
                 fh.write(raw)
@@ -359,15 +388,19 @@ def launch_gui() -> None:
                 log_to(sup_log, f"  {name}")
             status_var.set("super.img built")
         except Exception as exc:
-            messagebox.showerror("Build Failed", str(exc))
+            status_var.set("super.img build failed")
+            messagebox.showerror("Build Failed", str(exc), parent=root)
 
     def _inspect_super(path=None):
-        target = (path or sup_var.get()).strip()
+        if path == "":
+            return
+        target = (sup_var.get() if path is None else path).strip()
         if not target:
             return
         sup_var.set(target)
         try:
-            info = parse_super_metadata(open(target, "rb").read())
+            with open(target, "rb") as fh:
+                info = parse_super_metadata(fh.read())
             sup_log.configure(state="normal")
             sup_log.delete("1.0", "end")
             sup_log.configure(state="disabled")
@@ -380,17 +413,20 @@ def launch_gui() -> None:
                 log_to(sup_log, f"  {name}")
             status_var.set(f"Inspected {os.path.basename(target)}")
         except Exception as exc:
-            messagebox.showerror("super.img Error", str(exc))
+            status_var.set("super.img inspection failed")
+            messagebox.showerror("super.img Error", str(exc), parent=root)
 
     lbtns = ttk.Frame(lp_box)
     lbtns.grid(row=3, column=0, columnspan=5, sticky="ew")
     ttk.Button(lbtns, text="Add Partition", command=_add_part).pack(side="left", padx=(0, 6))
+    ttk.Button(lbtns, text="Remove Selected", command=_remove_part).pack(side="left", padx=(0, 6))
+    ttk.Button(lbtns, text="Clear", command=_clear_parts).pack(side="left", padx=(0, 12))
     ttk.Button(lbtns, text="Build super.img...", command=_build_super).pack(side="left", padx=(0, 6))
     ttk.Button(
         lbtns,
         text="Inspect super.img...",
         command=lambda: _inspect_super(
-            filedialog.askopenfilename(title="Select super.img", filetypes=[("Android images", "*.img"), ("All files", "*.*")])
+            filedialog.askopenfilename(parent=root, title="Select super.img", filetypes=[("Android images", "*.img"), ("All files", "*.*")])
         ),
     ).pack(side="left")
 
@@ -408,8 +444,8 @@ def launch_gui() -> None:
 
     part_spec_var = tk.StringVar(value="boot")
     part_file_var = tk.StringVar()
-    avb_log = make_log(tab_avb, height=10)
-    avb_log.pack(fill="both", expand=True, pady=(0, 8))
+    avb_log_frame, avb_log = make_log(tab_avb, height=10)
+    avb_log_frame.pack(fill="both", expand=True, pady=(0, 8))
 
     pbox = ttk.Frame(tab_avb)
     pbox.pack(fill="x")
@@ -420,7 +456,7 @@ def launch_gui() -> None:
         pbox,
         text="Browse...",
         command=lambda: part_file_var.set(
-            filedialog.askopenfilename(title="Select partition payload") or part_file_var.get()
+            filedialog.askopenfilename(parent=root, title="Select partition payload") or part_file_var.get()
         ),
     ).pack(side="left")
 
@@ -429,11 +465,13 @@ def launch_gui() -> None:
         if not target:
             return
         try:
-            vb = open(target, "rb").read()
+            with open(target, "rb") as fh:
+                vb = fh.read()
             parts = {}
             if part_spec_var.get().strip() and part_file_var.get().strip():
                 name = part_spec_var.get().strip()
-                parts[name] = open(part_file_var.get().strip(), "rb").read()
+                with open(part_file_var.get().strip(), "rb") as fh:
+                    parts[name] = fh.read()
             info = parse_and_verify_vbmeta(vb, parts) if parts else describe_vbmeta(vb)
             avb_log.configure(state="normal")
             avb_log.delete("1.0", "end")
@@ -450,7 +488,7 @@ def launch_gui() -> None:
                 log_to(avb_log, f"Verified: {', '.join(info['verified_partitions']) or 'none'}")
             status_var.set("vbmeta verified")
         except Exception as exc:
-            messagebox.showerror("AVB Error", str(exc))
+            messagebox.showerror("AVB Error", str(exc), parent=root)
             status_var.set("vbmeta verification failed")
 
     abtns = ttk.Frame(tab_avb)
@@ -459,7 +497,7 @@ def launch_gui() -> None:
         abtns,
         text="Open vbmeta...",
         command=lambda: vb_var.set(
-            filedialog.askopenfilename(title="Select vbmeta image", filetypes=[("Android images", "*.img"), ("All files", "*.*")])
+            filedialog.askopenfilename(parent=root, title="Select vbmeta image", filetypes=[("Android images", "*.img"), ("All files", "*.*")])
             or vb_var.get()
         ),
     ).pack(side="left", padx=(0, 6))

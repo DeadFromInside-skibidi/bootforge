@@ -142,8 +142,9 @@ def describe_vbmeta(vbmeta: bytes) -> Dict[str, object]:
             pname = body[off: off + plen].decode("utf-8", "replace")
             salt = body[off + plen: off + plen + slen]
             digest = body[off + plen + slen: off + plen + slen + dlen]
-            if alg_b.split(b"\x00", 1)[0] != b"sha256":
-                raise ValueError(f"Unsupported AVB hash algorithm {alg_b.split(b'\x00', 1)[0]!r}")
+            alg = alg_b.split(b"\x00", 1)[0]
+            if alg != b"sha256":
+                raise ValueError(f"Unsupported AVB hash algorithm {alg!r}")
             if dlen != 32:
                 raise ValueError(f"AVB hash descriptor digest is {dlen} B, expected 32")
             hashes[pname] = digest.hex()
